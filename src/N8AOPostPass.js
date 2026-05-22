@@ -119,6 +119,9 @@ class N8AOPostPass extends Pass {
                 if (propName === "depthAwareUpsampling" && oldProp !== value) {
                     this.configureEffectCompositer(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
                 }
+                if (propName === "accumulate" && oldProp !== value) {
+                    this.configureAOPass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
+                }
                 if (propName === 'gammaCorrection') {
                     this.autosetGamma = false;
                 }
@@ -420,6 +423,9 @@ class N8AOPostPass extends Pass {
         }
         if (this.configuration.halfRes) {
             e.fragmentShader = "#define HALFRES\n" + e.fragmentShader;
+        }
+        if (this.configuration.accumulate) {
+            e.fragmentShader = "#define ACCUMULATE\n" + e.fragmentShader;
         }
         if (this.effectShaderQuad) {
             this.effectShaderQuad.material.dispose();
