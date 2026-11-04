@@ -123,7 +123,6 @@ class N8AOPass extends Pass {
                     this.configureDenoisePass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
                 }
                 if (propName === 'neuralDenoise' && oldProp !== value) {
-                    const reconfigureAO = value && (target.aoSamples !== 16 || target.halfRes);
                     const disableHalfRes = value && target.halfRes;
                     if (value) {
                         target.aoSamples = 16;
@@ -134,9 +133,7 @@ class N8AOPass extends Pass {
                         target.denoiseIterations = 2;
                         target.halfRes = false;
                     }
-                    if (reconfigureAO) {
-                        this.configureAOPass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
-                    }
+                    this.configureAOPass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
                     if (disableHalfRes) {
                         this.configureHalfResTargets();
                         this.configureEffectCompositer(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
@@ -152,6 +149,9 @@ class N8AOPass extends Pass {
                 }
                 if (propName === "depthAwareUpsampling" && oldProp !== value) {
                     this.configureEffectCompositer(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
+                }
+                if (propName === "accumulate" && oldProp !== value) {
+                    this.configureAOPass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
                 }
                 if (propName === "transparencyAware" && oldProp !== value) {
                     this.autoDetectTransparency = false;
@@ -447,6 +447,9 @@ class N8AOPass extends Pass {
         }
         if (this.configuration.halfRes) {
             e.fragmentShader = "#define HALFRES\n" + e.fragmentShader;
+        }
+        if (this.configuration.accumulate || this.configuration.neuralDenoise) {
+            e.fragmentShader = "#define JITTER_SAMPLES\n" + e.fragmentShader;
         }
         if (this.effectShaderQuad) {
             this.effectShaderQuad.material.dispose();

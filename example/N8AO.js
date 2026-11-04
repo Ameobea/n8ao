@@ -278,12 +278,15 @@ void main() {
         vec3 normal = computeNormal(worldPos, vUv);
       #endif
       vec4 noise = texture2D(bluenoise, gl_FragCoord.xy / 128.0);
+      // Per-frame jitter is only needed when frames are combined (accumulation, neural denoise).
+      #ifdef JITTER_SAMPLES
       vec2 harmoniousNumbers = vec2(
         1.618033988749895,
         1.324717957244746
       );
       noise.rg += harmoniousNumbers * frame;
       noise.rg = fract(noise.rg);
+      #endif
         vec3 helperVec = vec3(0.0, 1.0, 0.0);
         if (dot(helperVec, normal) > 0.99) {
           helperVec = vec3(1.0, 0.0, 0.0);
@@ -307,16 +310,23 @@ void main() {
         distanceFalloffToUse * 0.1
       ) / near) * fwidth(distance(worldPos, cameraPos)) / radiusToUse;
       bias = biasAdjustment.x + biasAdjustment.y * bias;
-      mediump float offsetMove = noise.g;
       mediump float offsetMoveInv = 1.0 / FSAMPLES;
+      #ifndef JITTER_SAMPLES
+      // Per-pixel offset into the radial strata, hoisted out of the loop so each
+      // sample's radius is an independent MAD (no fract, no loop-carried dependency).
+      mediump float strat = fract(noise.g * FSAMPLES) * offsetMoveInv;
+      #endif
       float farTimesNear = far * near;
       float farMinusNear = far - near;
       
       for(int i = 0; i < SAMPLES; i++) {
         mediump vec3 sampleDirection = tbn * samples[i];
 
-        float moveAmt = fract(offsetMove);
-        offsetMove += offsetMoveInv;
+        #ifdef JITTER_SAMPLES
+        float moveAmt = fract(noise.g + float(i) * offsetMoveInv);
+        #else
+        float moveAmt = float(i) * offsetMoveInv + strat;
+        #endif
         vec3 samplePos = worldPos + radiusToUse * moveAmt * sampleDirection;
         vec4 offset = projMat * vec4(samplePos, 1.0);
         offset.xyz /= offset.w;
@@ -1638,7 +1648,6 @@ class $87431ee93b037844$export$2489f9981ab0fa82 extends (0, $5Whe3$Pass1) {
                 if (propName === "aoSamples" && oldProp !== value) this.configureAOPass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
                 if (propName === "denoiseSamples" && oldProp !== value) this.configureDenoisePass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
                 if (propName === "neuralDenoise" && oldProp !== value) {
-                    const reconfigureAO = value && (target.aoSamples !== 16 || target.halfRes);
                     const disableHalfRes = value && target.halfRes;
                     if (value) {
                         target.aoSamples = 16;
@@ -1651,7 +1660,7 @@ class $87431ee93b037844$export$2489f9981ab0fa82 extends (0, $5Whe3$Pass1) {
                         target.denoiseIterations = 2;
                         target.halfRes = false;
                     }
-                    if (reconfigureAO) this.configureAOPass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
+                    this.configureAOPass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
                     if (disableHalfRes) {
                         this.configureHalfResTargets();
                         this.configureEffectCompositer(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
@@ -1666,6 +1675,7 @@ class $87431ee93b037844$export$2489f9981ab0fa82 extends (0, $5Whe3$Pass1) {
                     this.setSize(this.width, this.height);
                 }
                 if (propName === "depthAwareUpsampling" && oldProp !== value) this.configureEffectCompositer(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
+                if (propName === "accumulate" && oldProp !== value) this.configureAOPass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
                 if (propName === "gammaCorrection") this.autosetGamma = false;
                 if (propName === "transparencyAware" && oldProp !== value) {
                     this.autoDetectTransparency = false;
@@ -1930,6 +1940,7 @@ class $87431ee93b037844$export$2489f9981ab0fa82 extends (0, $5Whe3$Pass1) {
         else if (depthBufferType === (0, $05f6997e4b65da14$export$ed4ee5d1e55474a5).Reverse) e.fragmentShader = "#define REVERSEDEPTH\n" + e.fragmentShader;
         if (ortho) e.fragmentShader = "#define ORTHO\n" + e.fragmentShader;
         if (this.configuration.halfRes) e.fragmentShader = "#define HALFRES\n" + e.fragmentShader;
+        if (this.configuration.accumulate || this.configuration.neuralDenoise) e.fragmentShader = "#define JITTER_SAMPLES\n" + e.fragmentShader;
         if (this.effectShaderQuad) {
             this.effectShaderQuad.material.dispose();
             this.effectShaderQuad.material = new $5Whe3$ShaderMaterial(e);
@@ -2404,7 +2415,6 @@ class $05f6997e4b65da14$export$2d57db20b5eb5e0a extends (0, $5Whe3$Pass) {
                 if (propName === "aoSamples" && oldProp !== value) this.configureAOPass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
                 if (propName === "denoiseSamples" && oldProp !== value) this.configureDenoisePass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
                 if (propName === "neuralDenoise" && oldProp !== value) {
-                    const reconfigureAO = value && (target.aoSamples !== 16 || target.halfRes);
                     const disableHalfRes = value && target.halfRes;
                     if (value) {
                         target.aoSamples = 16;
@@ -2417,7 +2427,7 @@ class $05f6997e4b65da14$export$2d57db20b5eb5e0a extends (0, $5Whe3$Pass) {
                         target.denoiseIterations = 2;
                         target.halfRes = false;
                     }
-                    if (reconfigureAO) this.configureAOPass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
+                    this.configureAOPass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
                     if (disableHalfRes) {
                         this.configureHalfResTargets();
                         this.configureEffectCompositer(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
@@ -2432,6 +2442,7 @@ class $05f6997e4b65da14$export$2d57db20b5eb5e0a extends (0, $5Whe3$Pass) {
                     this.setSize(this.width, this.height);
                 }
                 if (propName === "depthAwareUpsampling" && oldProp !== value) this.configureEffectCompositer(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
+                if (propName === "accumulate" && oldProp !== value) this.configureAOPass(this.configuration.depthBufferType, this.camera.isOrthographicCamera);
                 if (propName === "transparencyAware" && oldProp !== value) {
                     this.autoDetectTransparency = false;
                     this.configureTransparencyTarget();
@@ -2695,6 +2706,7 @@ class $05f6997e4b65da14$export$2d57db20b5eb5e0a extends (0, $5Whe3$Pass) {
         else if (depthBufferType === $05f6997e4b65da14$export$ed4ee5d1e55474a5.Reverse) e.fragmentShader = "#define REVERSEDEPTH\n" + e.fragmentShader;
         if (ortho) e.fragmentShader = "#define ORTHO\n" + e.fragmentShader;
         if (this.configuration.halfRes) e.fragmentShader = "#define HALFRES\n" + e.fragmentShader;
+        if (this.configuration.accumulate || this.configuration.neuralDenoise) e.fragmentShader = "#define JITTER_SAMPLES\n" + e.fragmentShader;
         if (this.effectShaderQuad) {
             this.effectShaderQuad.material.dispose();
             this.effectShaderQuad.material = new $5Whe3$ShaderMaterial(e);
